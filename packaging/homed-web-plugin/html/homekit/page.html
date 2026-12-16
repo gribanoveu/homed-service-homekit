@@ -1,0 +1,58 @@
+<div class="homekitPage">
+    <div class="homekitCard">
+        <div class="homekitPair">
+            <div class="homekitPairLeft">
+                <div class="homekitLabel">Apple Home pairing code</div>
+                <div class="homekitQr"></div>
+                <div class="homekitCode"></div>
+            </div>
+            <div class="homekitPairRight">
+                <div class="homekitHeading">Add the bridge to Apple Home</div>
+                <p class="homekitHint">Open the Home app, tap <b>+</b> &rarr; <b>Add Accessory</b>, then scan the QR code or choose <b>More options&hellip;</b> and enter the code on the left. Add the bridge once &mdash; all its devices appear in Home automatically.</p>
+                <p class="homekitHint">To pair the bridge again (for example with another phone, or after removing it from Home), reset the pairing first via <b>Reset pairing</b> next to the status below, then add the bridge again with the same QR code or code.</p>
+                <div class="homekitRestartRow">
+                    <button class="homekitRestart" type="button">Restart service</button>
+                </div>
+                <p class="homekitHint homekitSmall">Restart the service after changing Discovery or devices in HOMEd Web to reload the device list.</p>
+            </div>
+        </div>
+    </div>
+    <table class="summary homekitSummary">
+        <tbody>
+            <tr>
+                <th>Status</th>
+                <td>
+                    <div class="homekitStatusRow">
+                        <span class="homekitStatus"></span>
+                        <button class="homekitReset" type="button">Reset pairing</button>
+                    </div>
+                </td>
+            </tr>
+            <tr>
+                <th>HAP address</th>
+                <td class="homekitAddress"></td>
+            </tr>
+            <tr>
+                <th>Logging</th>
+                <td>
+                    <div class="homekitStatusRow">
+                        <span class="homekitLogging"></span>
+                        <button class="homekitLoggingToggle" type="button"></button>
+                        <button class="homekitClearLogs homekitReset" type="button">Clear logs</button>
+                    </div>
+                </td>
+            </tr>
+        </tbody>
+    </table>
+    <div class="homekitHint homekitSmall homekitRenameHint">To rename a device in Apple Home, press the pencil button next to its name, edit the name and press <b>Save</b>. The service restarts and Home reloads the accessory list. The gray name under a device is its original HOMEd name &mdash; click it to open the device in HOMEd Web.</div>
+    <table class="homekitDevices">
+        <thead>
+            <tr>
+                <th>Device</th>
+                <th>HOMEd endpoint</th>
+                <th>HomeKit type</th>
+            </tr>
+        </thead>
+        <tbody></tbody>
+    </table>
+</div>

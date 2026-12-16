@@ -1,0 +1,157 @@
+#!/bin/sh
+# Entware init script for homed-homekit (Keenetic).
+# Installed as /opt/etc/init.d/S99homed-homekit; started by rc.unslung at boot.
+#
+# Unlike the HOMEd scripts that source rc.func (which discards stdout/stderr),
+# this script appends the service output to /opt/var/log/homed-homekit.log so
+# pairing/connection problems can be diagnosed.
+#
+# The daemon runs under a small supervisor loop: exit status 75 means
+# "restart requested" (pairing reset or service restart from homed-web); any
+# other exit stops the loop. `stop` terminates the supervisor first and then
+# the daemon.
+
+NAME=homed-homekit
+DAEMON=/opt/sbin/homed-homekit
+CONFIG=/opt/etc/homed-homekit/config.toml
+LOGFILE=/opt/var/log/homed-homekit.log
+MAX_LOG_BYTES=1048576
+SUPERVISOR_PIDFILE=/opt/var/run/homed-homekit.supervisor.pid
+RESTART_EXIT_CODE=75
+
+PATH=/opt/sbin:/opt/bin:/opt/usr/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+# Logging level by default; override with RUST_LOG=off or RUST_LOG=... before
+# invoking this script (the supervisor loop and daemon inherit the value).
+RUST_LOG="${RUST_LOG:-homed_homekit=info,hap=info}"
+export RUST_LOG
+HOMED_HOMEKIT_LOG_FILE="$LOGFILE"
+export HOMED_HOMEKIT_LOG_FILE
+
+is_running() {
+    [ -n "$(pidof "$NAME" 2>/dev/null)" ]
+}
+
+supervisor_running() {
+    [ -f "$SUPERVISOR_PIDFILE" ] && kill -0 "$(cat "$SUPERVISOR_PIDFILE")" 2>/dev/null
+}
+
+rotate_log() {
+    if [ -f "$LOGFILE" ] && [ "$(wc -c < "$LOGFILE")" -gt "$MAX_LOG_BYTES" ]; then
+        mv "$LOGFILE" "$LOGFILE.1"
+    fi
+}
+
+storage_dir() {
+    dir=$(sed -n 's/^[[:space:]]*storage_dir[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$CONFIG" 2>/dev/null | head -n 1)
+    if [ -z "$dir" ]; then
+        dir=$(dirname "$CONFIG")
+    fi
+    printf '%s\n' "$dir"
+}
+
+logging_enabled() {
+    [ ! -f "$(storage_dir)/logging_off" ]
+}
+
+start() {
+    if is_running; then
+        echo "$NAME is already running (pid $(pidof "$NAME"))"
+        return 0
+    fi
+    if supervisor_running; then
+        echo "$NAME is restarting"
+        return 0
+    fi
+    if [ ! -x "$DAEMON" ]; then
+        echo "$NAME: $DAEMON is missing or not executable"
+        return 1
+    fi
+    if [ ! -f "$CONFIG" ]; then
+        echo "$NAME: config $CONFIG is missing"
+        return 1
+    fi
+    mkdir -p /opt/var/log /opt/var/run
+    rotate_log
+    echo "Starting $NAME"
+    (
+        while true; do
+            if logging_enabled; then
+                "$DAEMON" "$CONFIG" >> "$LOGFILE" 2>&1
+            else
+                RUST_LOG=off "$DAEMON" "$CONFIG" >/dev/null 2>&1
+            fi
+            rc=$?
+            if [ "$rc" -ne "$RESTART_EXIT_CODE" ]; then
+                break
+            fi
+            if logging_enabled; then
+                rotate_log
+            fi
+            sleep 1
+        done
+    ) >/dev/null 2>&1 &
+    echo "$!" > "$SUPERVISOR_PIDFILE"
+    i=0
+    while [ "$i" -lt 5 ]; do
+        sleep 1
+        if is_running; then
+            echo "$NAME started (pid $(pidof "$NAME"))"
+            return 0
+        fi
+        i=$((i + 1))
+    done
+    echo "$NAME failed to start; see $LOGFILE"
+    return 1
+}
+
+stop() {
+    if [ -f "$SUPERVISOR_PIDFILE" ]; then
+        kill "$(cat "$SUPERVISOR_PIDFILE")" 2>/dev/null
+        rm -f "$SUPERVISOR_PIDFILE"
+    fi
+    if ! is_running; then
+        echo "$NAME is not running"
+        return 0
+    fi
+    echo "Stopping $NAME"
+    killall "$NAME" 2>/dev/null
+    i=0
+    while [ "$i" -lt 10 ]; do
+        if ! is_running; then
+            echo "$NAME stopped"
+            return 0
+        fi
+        sleep 1
+        i=$((i + 1))
+    done
+    killall -9 "$NAME" 2>/dev/null
+    echo "$NAME killed"
+}
+
+case "$1" in
+    start)
+        start
+        ;;
+    stop)
+        stop
+        ;;
+    restart)
+        stop
+        start
+        ;;
+    status)
+        if is_running; then
+            echo "$NAME is running (pid $(pidof "$NAME"))"
+        elif supervisor_running; then
+            echo "$NAME is restarting"
+        else
+            echo "$NAME is stopped"
+            exit 3
+        fi
+        ;;
+    *)
+        echo "Usage: $0 {start|stop|restart|status}"
+        exit 1
+        ;;
+esac

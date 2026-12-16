@@ -1,0 +1,29 @@
+[package]
+name = "homed-homekit"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+anyhow = "1"
+env_logger = "0.11"
+hap = { git = "https://github.com/mzyy94/hap-rs", rev = "81c325ea9a23f729adac933358687363ed16d953" }
+log = "0.4"
+rumqttc = { version = "0.25", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+toml = "0.8"
+
+# Local patched copy of the pinned hap-rs fork: adds Setup Hash (`sh=`) to mDNS TXT records.
+[patch."https://github.com/mzyy94/hap-rs"]
+hap = { path = "vendor/hap" }
+
+# Local patched libmdns (used by hap-rs): sends IPv4 mDNS multicast via the HAP host interface
+# (IP_MULTICAST_IF) with TTL 255 instead of the OS default route (on Keenetic that is ppp0/WAN).
+[patch.crates-io]
+libmdns = { path = "vendor/libmdns" }
+
+[profile.release]
+panic = "abort"
+strip = true

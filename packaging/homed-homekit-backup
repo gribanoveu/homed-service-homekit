@@ -1,0 +1,184 @@
+#!/bin/sh
+# Backup and restore for homed-homekit (Keenetic / Entware).
+#
+# Usage:
+#   homed-homekit-backup backup
+#   homed-homekit-backup list
+#   homed-homekit-backup restore <backup-dir> [--yes]
+#
+# A backup is a directory containing config.toml and storage/ (identity,
+# pairings, aid_map.json, device_names.json, setup_id, ...). BusyBox tar on
+# the router cannot create archives, so snapshots are plain directories that
+# can be copied with `scp -r`. They contain pairing keys: they are created
+# with directory mode 0700 and file mode 0600 and must not be published to
+# MQTT, homed-web or the repository.
+
+set -u
+umask 077
+
+# Prefer Entware tools over the minimal BusyBox applets.
+PATH=/opt/sbin:/opt/bin:/opt/usr/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+
+CONFIG="${HOMED_HOMEKIT_CONFIG:-/opt/etc/homed-homekit/config.toml}"
+BACKUP_DIR="${HOMED_HOMEKIT_BACKUP_DIR:-/opt/etc/homed-homekit-backups}"
+SERVICE="${HOMED_HOMEKIT_SERVICE:-/opt/etc/init.d/S99homed-homekit}"
+
+STAGE=""
+
+cleanup() {
+    if [ -n "$STAGE" ] && [ -d "$STAGE" ]; then
+        rm -rf "$STAGE"
+    fi
+    STAGE=""
+}
+
+storage_dir_from_config() {
+    file="$1"
+    dir=$(sed -n 's/^[[:space:]]*storage_dir[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$file" 2>/dev/null | head -n 1)
+    if [ -z "$dir" ]; then
+        dir=$(dirname "$file")
+    fi
+    printf '%s\n' "$dir"
+}
+
+fix_tree_permissions() {
+    directory="$1"
+    chmod 700 "$directory" || return 1
+    find "$directory" -type d -exec chmod 700 {} \; || return 1
+    find "$directory" -type f -exec chmod 600 {} \; || return 1
+}
+
+make_snapshot() {
+    prefix="$1"
+    if [ ! -f "$CONFIG" ]; then
+        echo "error: config not found: $CONFIG" >&2
+        exit 1
+    fi
+    storage=$(storage_dir_from_config "$CONFIG")
+    if [ ! -d "$storage" ]; then
+        echo "error: storage_dir not found: $storage" >&2
+        exit 1
+    fi
+    mkdir -p "$BACKUP_DIR" || exit 1
+    chmod 700 "$BACKUP_DIR" || exit 1
+    stamp=$(date +%Y%m%d-%H%M%S)
+    target="$BACKUP_DIR/$prefix-$stamp"
+    n=1
+    while [ -e "$target" ]; do
+        target="$BACKUP_DIR/$prefix-$stamp-$n"
+        n=$((n + 1))
+    done
+    STAGE=$(mktemp -d "$BACKUP_DIR/.stage.XXXXXX") || exit 1
+    mkdir -p "$STAGE/storage" || exit 1
+    cp -p "$CONFIG" "$STAGE/config.toml" || exit 1
+    cp -Rp "$storage/." "$STAGE/storage/" || exit 1
+    chmod 600 "$STAGE/config.toml" || exit 1
+    fix_tree_permissions "$STAGE/storage" || exit 1
+    chmod 700 "$STAGE" || exit 1
+    mv "$STAGE" "$target" || exit 1
+    STAGE=""
+    printf '%s\n' "$target"
+}
+
+do_backup() {
+    snapshot=$(make_snapshot homed-homekit) || exit 1
+    echo "Created $snapshot (contains secrets; mode 0700/0600)"
+}
+
+do_list() {
+    if [ ! -d "$BACKUP_DIR" ]; then
+        echo "No backups in $BACKUP_DIR"
+        return 0
+    fi
+    found=0
+    for snapshot in "$BACKUP_DIR"/homed-homekit-*; do
+        if [ -d "$snapshot" ]; then
+            ls -ld "$snapshot"
+            found=1
+        fi
+    done
+    if [ "$found" -eq 0 ]; then
+        echo "No backups in $BACKUP_DIR"
+    fi
+}
+
+fix_permissions() {
+    storage="$1"
+    fix_tree_permissions "$storage" || return 1
+    chmod 600 "$CONFIG" || return 1
+}
+
+do_restore() {
+    snapshot="$1"
+    assume_yes="${2:-}"
+    if [ ! -d "$snapshot" ]; then
+        echo "error: backup directory not found: $snapshot" >&2
+        exit 1
+    fi
+    if [ ! -f "$snapshot/config.toml" ] || [ ! -d "$snapshot/storage" ]; then
+        echo "error: backup does not contain config.toml and storage/" >&2
+        exit 1
+    fi
+    target_storage="${HOMED_HOMEKIT_STORAGE_DIR:-$(storage_dir_from_config "$snapshot/config.toml")}"
+    if [ -z "$target_storage" ] || [ "$target_storage" = "/" ]; then
+        echo "error: refusing unsafe storage_dir '$target_storage'" >&2
+        exit 1
+    fi
+    if [ "$assume_yes" != "--yes" ]; then
+        printf 'Restore %s into config %s and storage %s? This replaces HAP identity, pairings and aid map. [y/N] ' "$snapshot" "$CONFIG" "$target_storage"
+        read answer || answer=""
+        case "$answer" in
+            y|Y|yes|YES) ;;
+            *) echo "Cancelled"; exit 1 ;;
+        esac
+    fi
+
+    # Keep a copy of the current state before replacing it.
+    if [ -f "$CONFIG" ] && [ -d "$(storage_dir_from_config "$CONFIG")" ]; then
+        previous=$(make_snapshot homed-homekit-pre-restore) || exit 1
+        echo "Previous state saved to $previous"
+    fi
+
+    if [ -x "$SERVICE" ]; then
+        "$SERVICE" stop >/dev/null 2>&1 || true
+    fi
+    mkdir -p "$(dirname "$CONFIG")" "$target_storage" || exit 1
+    for item in "$target_storage"/* "$target_storage"/.[!.]* "$target_storage"/..?*; do
+        if [ -e "$item" ] || [ -L "$item" ]; then
+            rm -rf "$item" || exit 1
+        fi
+    done
+    cp -Rp "$snapshot/storage/." "$target_storage/" || exit 1
+    cp -p "$snapshot/config.toml" "$CONFIG" || exit 1
+    if ! fix_permissions "$target_storage"; then
+        echo "error: restoring permissions" >&2
+        exit 1
+    fi
+    echo "Restored config $CONFIG and storage $target_storage"
+    if [ -x "$SERVICE" ]; then
+        "$SERVICE" start || exit 1
+    fi
+}
+
+trap 'cleanup' EXIT HUP INT TERM
+
+case "${1:-}" in
+    backup)
+        do_backup
+        ;;
+    list)
+        do_list
+        ;;
+    restore)
+        if [ -z "${2:-}" ]; then
+            echo "Usage: $0 restore <backup-dir> [--yes]" >&2
+            exit 1
+        fi
+        do_restore "$2" "${3:-}"
+        ;;
+    *)
+        echo "Usage: $0 {backup|list|restore <backup-dir> [--yes]}" >&2
+        exit 1
+        ;;
+esac

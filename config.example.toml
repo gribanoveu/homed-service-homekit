@@ -1,0 +1,75 @@
+# homed-homekit example configuration.
+# Copy to config.toml (git-ignored) and adjust. Secrets belong only in config.toml.
+
+[mqtt]
+host = "127.0.0.1"      # on the router mosquitto listens on loopback only
+port = 1883
+client_id = "homed-homekit"
+prefix = "homed"        # HOMEd topic prefix
+# username = "homed"    # uncomment if the broker requires credentials
+# password = "secret"
+
+[hap]
+name = "HOMEd Bridge"   # Bonjour/HAP name; written once into storage_dir, do not change after pairing
+pin = "11122333"        # 8 digits, shown as 111-22-333 in Apple Home; not 12345678/87654321/all-equal
+port = 51826            # HAP TCP port (hap-rs defaults to 32000, so set it explicitly)
+# host = "192.168.1.1"  # LAN IP to bind/announce; omit to use the first non-loopback interface
+storage_dir = "/opt/etc/homed-homekit" # pairings and HAP identity; persistent storage, not tmpfs
+
+# Device list source:
+#   config (default) - expose [[device]] entries below in their order
+#   discovery        - expose HOMEd devices with the "Discovery" flag enabled (and a
+#                      supported light/switch/sensor expose on the common endpoint)
+#                      at startup. Diagnostic sensor items are skipped.
+#                      [[device]] entries, if present, seed the initial aid order and
+#                      override name/kind/options for matching endpoints;
+#                      `aid_map.json` in storage_dir keeps endpoint -> aid stable.
+#                      HOMEd services must use names = false (stable device ids, zigbee IEEE).
+# A built-in HomeKit switch "Сопряжение Zigbee" is always added automatically:
+# it toggles HOMEd Zigbee permit-join (status/zigbee permitJoin, command/zigbee setPermitJoin).
+# [devices]
+# source = "discovery"
+
+# Devices are exposed in this order as HAP accessory ids 2, 3, ... (the bridge is aid 1).
+# With source = "config" only append new devices at the end after pairing; with
+# source = "discovery" the aid_map.json file keeps existing endpoints on their aids.
+[[device]]
+name = "Бра лоджия"
+endpoint = "custom/yeelight-device-1"
+kind = "light"
+brightness = true
+# color = true             # RGB colour (Hue/Saturation); discovery detects it from the expose
+# color_temperature = true # colour temperature in mired 153..370; discovery detects it
+
+[[device]]
+name = "Выключатель Aqara"
+endpoint = "zigbee/54:ef:44:10:01:6e:d5:d6"
+kind = "switch"
+# switch_kind = "switch" # "switch" (default) or "outlet"
+
+# Cover (WindowCovering or GarageDoorOpener; discovery fills the type from expose options).
+# In discovery mode cover exposes become covers automatically.
+# [[device]]
+# name = "Штора"
+# endpoint = "custom/mock-cover-1"
+# kind = "cover"
+
+# Button (read-only StatelessProgrammableSwitch for HOMEd action events).
+# In discovery mode action exposes become buttons automatically.
+# [[device]]
+# name = "Пульт 1"
+# endpoint = "zigbee/c0:9b:9e:ff:fe:7f:1a:e4/1"
+# kind = "button"
+
+# Read-only sensor (fd -> HAP; no td commands are sent for it).
+# sensors accepts one or more of: temperature, humidity, illuminance, motion,
+# occupancy, contact, leak, smoke, carbon_monoxide, carbon_dioxide, air_quality.
+# air_quality maps HOMEd pm25/pm10/voc (or tvoc) to one HAP AirQualitySensor.
+# battery = true adds the HAP Battery service (battery/batteryLow).
+# In discovery mode kind/sensors/battery are filled from the HOMEd expose.
+# [[device]]
+# name = "Открытие шкаф"
+# endpoint = "zigbee/40:30:59:ff:fe:76:c6:b3"
+# kind = "sensor"
+# sensors = ["contact"]
+# battery = true
