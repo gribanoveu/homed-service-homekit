@@ -959,6 +959,36 @@ impl HapBridge {
                         },
                     );
                 }
+                DeviceKind::IrButton => {
+                    let suppress_on = Arc::new(AtomicBool::new(false));
+                    let mut accessory = SwitchAccessory::new(aid, accessory_info())?;
+                    wire_on(
+                        &mut accessory.switch.power_state,
+                        device.name.clone(),
+                        endpoint.clone(),
+                        events_tx.clone(),
+                        Arc::clone(&suppress_on),
+                    );
+                    let accessory = server.add_accessory(accessory).await?;
+                    devices.insert(
+                        endpoint,
+                        DeviceHandle {
+                            accessory,
+                            kind: DeviceKind::IrButton,
+                            brightness: false,
+                            color: false,
+                            color_temperature: false,
+                            suppress_on,
+                            suppress_brightness,
+                            suppress_hue,
+                            suppress_saturation,
+                            suppress_color_temperature,
+                            suppress_sensor,
+                            suppress_thermostat,
+                            suppress_cover,
+                        },
+                    );
+                }
             }
         }
         save_aid_map(&aid_map_path, &aid_map)?;

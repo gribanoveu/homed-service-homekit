@@ -99,7 +99,7 @@ pub enum SensorKind {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "snake_case")]
 pub enum DeviceKind {
     Light,
     Switch,
@@ -107,6 +107,7 @@ pub enum DeviceKind {
     Thermostat,
     Cover,
     Button,
+    IrButton,
 }
 
 /// Where the exposed device list comes from: explicit `[[device]]` entries, or
@@ -158,6 +159,10 @@ pub struct DeviceConfig {
     pub sensors: Vec<SensorKind>,
     #[serde(default)]
     pub battery: Option<bool>,
+    /// Base64 IR code sent to HOMEd `td` as `{"irCode": ...}` for
+    /// `kind = "ir_button"`; the HAP switch resets to off after sending.
+    #[serde(default)]
+    pub ir_code: Option<String>,
     /// Buttons of a grouped multi-button accessory (discovery only; a single
     /// button leaves this empty and uses the device endpoint itself).
     #[serde(skip)]
@@ -198,8 +203,20 @@ impl DeviceConfig {
             | DeviceKind::Sensor
             | DeviceKind::Thermostat
             | DeviceKind::Cover
-            | DeviceKind::Button => None,
+            | DeviceKind::Button
+            | DeviceKind::IrButton => None,
         }
+    }
+
+    /// Non-empty IR code for an `ir_button` device.
+    pub fn ir_code(&self) -> Option<&str> {
+        if self.kind != DeviceKind::IrButton {
+            return None;
+        }
+        self.ir_code
+            .as_deref()
+            .map(str::trim)
+            .filter(|code| !code.is_empty())
     }
 
     /// Primary sensor services of a sensor device (empty for lights/switches).
@@ -247,6 +264,9 @@ pub enum ConfigError {
     DeviceOptionsOnButton { name: String },
     DeviceOptionsOnThermostat { name: String },
     DeviceOptionsOnCover { name: String },
+    DeviceOptionsOnIrButton { name: String },
+    MissingIrCode { name: String },
+    IrCodeOnNonIrButton { name: String },
     EmptyHapName,
     PinMustBeEightDigits,
     PinTooEasy,
@@ -308,6 +328,17 @@ impl fmt::Display for ConfigError {
             ConfigError::DeviceOptionsOnCover { name } => write!(
                 f,
                 "cover device '{name}' must not set brightness, color, color_temperature, switch_kind, sensors or battery"
+            ),
+            ConfigError::DeviceOptionsOnIrButton { name } => write!(
+                f,
+                "ir_button device '{name}' must not set brightness, color, color_temperature, switch_kind, sensors or battery"
+            ),
+            ConfigError::MissingIrCode { name } => {
+                write!(f, "ir_button device '{name}' must set a non-empty ir_code")
+            }
+            ConfigError::IrCodeOnNonIrButton { name } => write!(
+                f,
+                "device '{name}' is not an ir_button and must not set ir_code"
             ),
             ConfigError::EmptyHapName => write!(f, "[hap].name must not be empty"),
             ConfigError::PinMustBeEightDigits => write!(f, "[hap].pin must be exactly 8 digits"),
@@ -475,6 +506,28 @@ impl Config {
                     name: device.name.clone(),
                 });
             }
+            if device.kind == DeviceKind::IrButton {
+                if device.brightness.is_some()
+                    || device.color.is_some()
+                    || device.color_temperature.is_some()
+                    || device.switch_kind.is_some()
+                    || !device.sensors.is_empty()
+                    || device.battery.is_some()
+                {
+                    return Err(ConfigError::DeviceOptionsOnIrButton {
+                        name: device.name.clone(),
+                    });
+                }
+                if device.ir_code().is_none() {
+                    return Err(ConfigError::MissingIrCode {
+                        name: device.name.clone(),
+                    });
+                }
+            } else if device.ir_code.is_some() {
+                return Err(ConfigError::IrCodeOnNonIrButton {
+                    name: device.name.clone(),
+                });
+            }
             if device.kind != DeviceKind::Sensor
                 && device.kind != DeviceKind::Thermostat
                 && (!device.sensors.is_empty() || device.battery.is_some())
@@ -544,6 +597,7 @@ mod tests {
                 switch_kind: None,
                 sensors: Vec::new(),
                 battery: None,
+                ir_code: None,
                 buttons: Vec::new(),
                 thermostat: None,
                 cover: None,
@@ -650,6 +704,7 @@ mod tests {
                 switch_kind: None,
                 sensors: Vec::new(),
                 battery: None,
+                ir_code: None,
                 buttons: Vec::new(),
                 thermostat: None,
                 cover: None,
@@ -926,6 +981,58 @@ mod tests {
     }
 
     #[test]
+    fn ir_button_config_parses_and_validates_fields() {
+        let device: DeviceConfig = toml::from_str(
+            r#"
+                name = "ТВ включить"
+                endpoint = "zigbee/b0:e8:e8:ff:fe:44:7c:06/ir-tv-on"
+                kind = "ir_button"
+                ir_code = " ABC= "
+            "#,
+        )
+        .expect("ir_button device parses");
+        assert_eq!(device.kind, DeviceKind::IrButton);
+        assert_eq!(device.effective_switch_kind(), None);
+        assert_eq!(device.ir_code(), Some("ABC="));
+        let mut config = base_config();
+        config.devices = vec![device];
+        assert_eq!(config.validate(), Ok(()));
+
+        let mut missing = config.devices[0].clone();
+        missing.ir_code = None;
+        let mut config_missing = base_config();
+        config_missing.devices = vec![missing];
+        assert_eq!(
+            config_missing.validate(),
+            Err(ConfigError::MissingIrCode {
+                name: "ТВ включить".to_string(),
+            })
+        );
+
+        let mut with_brightness = config.devices[0].clone();
+        with_brightness.brightness = Some(true);
+        let mut config_options = base_config();
+        config_options.devices = vec![with_brightness];
+        assert_eq!(
+            config_options.validate(),
+            Err(ConfigError::DeviceOptionsOnIrButton {
+                name: "ТВ включить".to_string(),
+            })
+        );
+
+        let mut switch = base_config();
+        switch.devices[0].kind = DeviceKind::Switch;
+        switch.devices[0].brightness = None;
+        switch.devices[0].ir_code = Some("ABC=".to_string());
+        assert_eq!(
+            switch.validate(),
+            Err(ConfigError::IrCodeOnNonIrButton {
+                name: "Бра лоджия".to_string(),
+            })
+        );
+    }
+
+    #[test]
     fn cover_config_parses_and_rejects_other_options() {
         let device: DeviceConfig = toml::from_str(
             r#"
@@ -994,6 +1101,7 @@ mod tests {
             switch_kind: None,
             sensors,
             battery,
+            ir_code: None,
             buttons: Vec::new(),
             thermostat: None,
             cover: None,

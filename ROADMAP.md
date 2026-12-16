@@ -28,8 +28,12 @@
 - `aid_map.json`, `device_names.json`, `setup_id`, `pairings/` в
   `[hap].storage_dir`; HAP `c#` увеличивается при старте, чтобы Apple Home
   перечитывал `/accessories` и подхватывал имена.
-- Unit-тесты (119), `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`;
+- Unit-тесты (121), `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`;
   проверено на роутере с Apple Home.
+- Виртуальные ИК-кнопки (`kind = "ir_button"`): плитка-переключатель в Home,
+  по включению отправляет `td` `{"irCode":"..."}` на базовый endpoint ИК-
+  передатчика HOMEd (TS1201) и сбрасывается в Off; код хранится в `ir_code`,
+  несколько кнопок — через уникальные sub-endpoint'ы.
 - Кнопки/пульты (`action` → `StatelessProgrammableSwitch`, `singleClick`/`doubleClick`/`hold`):
   только для кнопочных устройств (многокнопочный пульт — один аксессуар с Service Label
   и кнопками 1..N); кнопки выключателей не экспортируются; `kind = "button"`;
@@ -143,6 +147,8 @@
   свойства), child lock, индикация, импульсный режим.
 - [ ] Wi-Fi router/satellite, smart speaker и прочие аксессуары из `vendor/hap`,
   если они появятся в HOMEd и будут нужны.
+- [x] Виртуальные ИК-кнопки (`kind = "ir_button"`): `td` `{"irCode": ...}` на
+  ИК-передатчик HOMEd (например Tuya TS1201), плитка Switch со сбросом в Off.
 - [x] Многоканальные версии: числовые sub-endpoint'ы разбираются общим
   механизмом для `light`/`switch`, датчиков, термостатов и штор.
 

@@ -223,6 +223,7 @@ mod tests {
             switch_kind: None,
             sensors,
             battery: Some(battery),
+            ir_code: None,
             buttons: Vec::new(),
             thermostat: None,
             cover: None,

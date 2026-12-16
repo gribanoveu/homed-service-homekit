@@ -5,7 +5,8 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use homed_homekit::{
     domain::{
-        config::{Config, DeviceConfig, DeviceSource, MAX_DEVICES},
+        command::{Change, Setting},
+        config::{Config, DeviceConfig, DeviceKind, DeviceSource, MAX_DEVICES},
         status::ServiceStatus,
         zigbee,
     },
@@ -95,10 +96,26 @@ async fn run(config: Config) -> Result<()> {
         loop {
             tokio::select! {
                 Some(change) = hap_events.recv() => {
+                    let ir_button = devices.iter().any(|device| {
+                        device.endpoint == change.endpoint && device.kind == DeviceKind::IrButton
+                    });
+                    let ir_on = ir_button && matches!(change.setting, Setting::On(true));
                     if let Some(command) = sync.from_hap(&change) {
                         log::debug!("HAP -> HOMEd {}: {}", command.endpoint, command.payload);
                         if mqtt_commands.send(command).is_err() {
                             log::warn!("MQTT publisher is gone; dropping a HAP command");
+                        }
+                    }
+                    if ir_on {
+                        let reset = Change {
+                            endpoint: change.endpoint.clone(),
+                            setting: Setting::On(false),
+                        };
+                        if let Err(error) = bridge.apply(&reset).await {
+                            log::error!(
+                                "resetting IR button {} to off: {error:#}",
+                                change.endpoint
+                            );
                         }
                     }
                 }
@@ -269,13 +286,47 @@ async fn resolve_devices(config: &Config) -> Result<(Vec<DeviceConfig>, HashMap<
                 .into_iter()
                 .map(|device| (device.endpoint.to_string(), device.name))
                 .collect();
-            let mut devices = discovery.devices_with_overrides(&config.devices);
+            let overrides: Vec<DeviceConfig> = config
+                .devices
+                .iter()
+                .filter(|device| device.kind != DeviceKind::IrButton)
+                .cloned()
+                .collect();
+            let mut devices = discovery.devices_with_overrides(&overrides);
             if devices.len() > MAX_DEVICES {
                 log::warn!(
                     "HOMEd discovery found {} devices; only the first {MAX_DEVICES} are exposed",
                     devices.len()
                 );
                 devices.truncate(MAX_DEVICES);
+            }
+            for device in config
+                .devices
+                .iter()
+                .filter(|device| device.kind == DeviceKind::IrButton)
+            {
+                if devices.len() >= MAX_DEVICES {
+                    log::warn!(
+                        "device limit {MAX_DEVICES} reached; skipping IR button '{}'",
+                        device.name
+                    );
+                    continue;
+                }
+                if devices
+                    .iter()
+                    .any(|existing| existing.endpoint == device.endpoint)
+                {
+                    log::warn!(
+                        "IR button endpoint {} duplicates a discovered device; skipping '{}'",
+                        device.endpoint,
+                        device.name
+                    );
+                    continue;
+                }
+                original_names
+                    .entry(device.endpoint.to_string())
+                    .or_insert_with(|| device.name.clone());
+                devices.push(device.clone());
             }
             if devices.is_empty() {
                 log::warn!(

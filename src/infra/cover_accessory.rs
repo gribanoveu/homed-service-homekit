@@ -147,6 +147,7 @@ mod tests {
             switch_kind: None,
             sensors: Vec::new(),
             battery: None,
+            ir_code: None,
             buttons: Vec::new(),
             thermostat: None,
             cover: Some(CoverOptions { kind, invert }),

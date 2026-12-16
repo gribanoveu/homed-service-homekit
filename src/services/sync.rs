@@ -91,6 +91,7 @@ struct Device {
     battery: bool,
     thermostat: Option<ThermostatOptions>,
     cover: Option<CoverOptions>,
+    ir_code: Option<String>,
     shadow: Shadow,
 }
 
@@ -155,6 +156,8 @@ impl SyncState {
                         thermostat: (device.kind == DeviceKind::Thermostat)
                             .then(|| device.thermostat_options()),
                         cover: (device.kind == DeviceKind::Cover).then(|| device.cover_options()),
+                        ir_code: (device.kind == DeviceKind::IrButton)
+                            .then(|| device.ir_code().unwrap_or_default().to_string()),
                         shadow: Shadow::default(),
                     },
                 )
@@ -202,6 +205,26 @@ impl SyncState {
                 change.endpoint
             );
             return None;
+        }
+        if device.kind == DeviceKind::IrButton {
+            return match change.setting {
+                Setting::On(true) => {
+                    let code = device.ir_code.clone().unwrap_or_default();
+                    if code.is_empty() {
+                        log::warn!("ignoring IR button {} without ir_code", change.endpoint);
+                        return None;
+                    }
+                    Some(Command {
+                        endpoint: change.endpoint.base(),
+                        payload: json!({ "irCode": code }),
+                    })
+                }
+                Setting::On(false) => None,
+                _ => {
+                    log::warn!("ignoring non-On change for {} (IR button)", change.endpoint);
+                    None
+                }
+            };
         }
         let payload = match change.setting {
             Setting::On(on) => {
@@ -569,6 +592,7 @@ impl SyncState {
                     push_cover_changes(device, &endpoint, &value, &mut changes);
                 }
                 DeviceKind::Button => {}
+                DeviceKind::IrButton => {}
             }
         }
         if let Some(event) = mapping::parse_action(&value) {
@@ -1233,6 +1257,7 @@ mod tests {
             switch_kind: None,
             sensors,
             battery: Some(battery),
+            ir_code: None,
             buttons: Vec::new(),
             thermostat: None,
             cover: None,
@@ -1281,6 +1306,7 @@ mod tests {
             switch_kind: None,
             sensors: Vec::new(),
             battery: None,
+            ir_code: None,
             buttons: Vec::new(),
             thermostat: None,
             cover: Some(CoverOptions { kind, invert }),
@@ -1406,6 +1432,7 @@ mod tests {
             switch_kind: None,
             sensors: Vec::new(),
             battery: Some(true),
+            ir_code: None,
             buttons: Vec::new(),
             thermostat: Some(ThermostatOptions {
                 min: 4.0,
@@ -1588,6 +1615,7 @@ mod tests {
             switch_kind: None,
             sensors: Vec::new(),
             battery: None,
+            ir_code: None,
             buttons: Vec::new(),
             thermostat: None,
             cover: None,
@@ -1667,6 +1695,43 @@ mod tests {
             )),
             None
         );
+    }
+
+    #[test]
+    fn ir_button_sends_ir_code_to_base_endpoint() {
+        let mut config = config();
+        let ir_endpoint =
+            Endpoint::parse("zigbee/b0:e8:e8:ff:fe:44:7c:06/ir-tv-on").expect("virtual endpoint");
+        config.devices = vec![DeviceConfig {
+            name: "ТВ включить".to_string(),
+            endpoint: ir_endpoint.clone(),
+            kind: DeviceKind::IrButton,
+            brightness: None,
+            color: None,
+            color_temperature: None,
+            switch_kind: None,
+            sensors: Vec::new(),
+            battery: None,
+            ir_code: Some(" ABC= ".to_string()),
+            buttons: Vec::new(),
+            thermostat: None,
+            cover: None,
+        }];
+        let mut sync = SyncState::new("homed", &config.devices);
+
+        let command = sync.from_hap(&on(&ir_endpoint, true)).expect("ir command");
+        assert_eq!(
+            command.endpoint.to_string(),
+            "zigbee/b0:e8:e8:ff:fe:44:7c:06"
+        );
+        assert_eq!(command.payload, json!({ "irCode": "ABC=" }));
+        // The tile is reset to off by main, so repeated presses must send again.
+        assert!(sync.from_hap(&on(&ir_endpoint, true)).is_some());
+        assert_eq!(sync.from_hap(&on(&ir_endpoint, false)), None);
+        assert_eq!(sync.from_hap(&brightness(&ir_endpoint, 50)), None);
+        assert!(sync
+            .from_mqtt(&fd(&command.endpoint), br#"{"irCode":"ABC="}"#)
+            .is_empty());
     }
 
     #[test]

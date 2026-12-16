@@ -76,6 +76,7 @@ impl ServiceStatus {
                         DeviceKind::Thermostat => "thermostat",
                         DeviceKind::Cover => "cover",
                         DeviceKind::Button => "button",
+                        DeviceKind::IrButton => "ir_button",
                     },
                 }
             })

@@ -180,6 +180,7 @@ mod tests {
             switch_kind: None,
             sensors: Vec::new(),
             battery: Some(battery),
+            ir_code: None,
             buttons: Vec::new(),
             thermostat: Some(ThermostatOptions {
                 min: 4.0,

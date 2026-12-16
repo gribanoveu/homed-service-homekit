@@ -28,6 +28,7 @@ pub fn permit_join_device() -> DeviceConfig {
         switch_kind: None,
         sensors: Vec::new(),
         battery: None,
+        ir_code: None,
         buttons: Vec::new(),
         thermostat: None,
         cover: None,

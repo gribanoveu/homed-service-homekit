@@ -86,6 +86,15 @@ impl Endpoint {
         self.sub.as_deref()
     }
 
+    /// The device endpoint without the optional sub-endpoint segment.
+    pub fn base(&self) -> Self {
+        Self {
+            service: self.service.clone(),
+            device: self.device.clone(),
+            sub: None,
+        }
+    }
+
     pub fn fd_topic(&self, prefix: &str) -> String {
         format!("{prefix}/fd/{self}")
     }
@@ -156,6 +165,10 @@ mod tests {
         assert_eq!(endpoint.device(), "54:ef:44:10:01:6e:d5:d6");
         assert_eq!(endpoint.sub(), Some("2"));
         assert_eq!(endpoint.to_string(), "zigbee/54:ef:44:10:01:6e:d5:d6/2");
+        assert_eq!(
+            endpoint.base().to_string(),
+            "zigbee/54:ef:44:10:01:6e:d5:d6"
+        );
     }
 
     #[test]

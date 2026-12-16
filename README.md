@@ -34,6 +34,12 @@ MQTT и публикует их в Apple Home как HAP-мост (HomeKit Acces
   пульт (безымянные action-endpoint'ы `1`..`N`) — один аксессуар «Пульт» с Service Label
   и кнопками `Кнопка 1`..`Кнопка N`; кнопки выключателей (`41`/`42`/`51` и общий
   `switch`+`action`) не экспортируются — выключатели остаются обычными плитками.
+- Виртуальные ИК-кнопки (`kind = "ir_button"`): плитка-переключатель в Apple Home,
+  по включению отправляет в HOMEd `td` `{"irCode":"<код>"}` на базовый endpoint
+  ИК-передатчика (например Tuya TS1201) и возвращается в Off. Код хранится в
+  `ir_code` в `config.toml`; для нескольких кнопок на одном передатчике
+  используйте разные sub-endpoint'ы (`zigbee/<ieee>/ir-tv-on`). В discovery-режиме
+  такие виртуальные кнопки добавляются к найденным устройствам.
 - Read-only датчики (`fd` → HAP, без управления из Home): `contact`
   (открытие), `motion`, `occupancy`, `temperature`, `humidity`, `illuminance`,
   `waterLeak`/`leak`, `smoke`, `carbonMonoxide`, `co2` (порог тревоги 1000 ppm),
@@ -236,6 +242,12 @@ kind = "switch"
 # kind = "sensor"
 # sensors = ["contact"] # temperature, humidity, illuminance, motion, occupancy, contact, leak, smoke, carbon_monoxide, carbon_dioxide
 # battery = true         # добавить HAP-сервис Battery (battery/batteryLow); в discovery определяется само
+
+# [[device]]
+# name = "ТВ включить"
+# endpoint = "zigbee/b0:e8:e8:ff:fe:44:7c:06/ir-tv-on" # уникальный sub на кнопку; команда уйдёт на базовый endpoint
+# kind = "ir_button"
+# ir_code = "BASE64_IR_CODE_FROM_HOMED"
 ```
 
 - `[mqtt]`: адрес локального брокера, `client_id` (не запускайте второй
@@ -263,6 +275,11 @@ kind = "switch"
   `leak`, `smoke`, `carbon_monoxide`, `carbon_dioxide`); `battery = true`
   включает сервис Battery. В `discovery` эти поля заполняются из expose
   автоматически (элементы с `diagnostic: true` пропускаются).
+- `kind = "ir_button"`: обязательный непустой `ir_code` (base64-код ИК-команды
+  из HOMEd `irCode`); `brightness`/`color`/`color_temperature`/`switch_kind`/
+  `sensors`/`battery` запрещены. Endpoint можно задать с уникальным sub-сегментом:
+  команда уйдёт на базовый endpoint (без sub). В discovery-режиме виртуальные
+  кнопки не используются как overrides и добавляются в конец списка.
 - Имена устройств в Apple Home не должны содержать скобки `()` — Home их
   отвергает; discovery сам генерирует имена без скобок (`Left`/`Right`,
   числовой суффикс ` 2`, ` 3`, ...).

@@ -252,7 +252,7 @@ class HomeKit
                 endpoint.textContent = device.endpoint;
                 endpoint.classList.add('value');
 
-                row.insertCell().textContent = device.kind == 'light' ? 'Lightbulb' : device.kind == 'sensor' ? 'Sensor' : device.kind == 'thermostat' ? 'Thermostat' : device.kind == 'cover' ? 'Cover' : device.kind == 'button' ? 'Button' : 'Switch';
+                row.insertCell().textContent = device.kind == 'light' ? 'Lightbulb' : device.kind == 'sensor' ? 'Sensor' : device.kind == 'thermostat' ? 'Thermostat' : device.kind == 'cover' ? 'Cover' : device.kind == 'button' ? 'Button' : device.kind == 'ir_button' ? 'IR Button' : 'Switch';
             });
 
             this.updatePage();

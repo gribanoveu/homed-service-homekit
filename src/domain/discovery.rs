@@ -332,6 +332,7 @@ fn device_config(name: String, endpoint: Endpoint, info: &ExposeInfo) -> DeviceC
             Vec::new()
         },
         battery: (sensor || thermostat).then_some(info.battery),
+        ir_code: None,
         buttons: Vec::new(),
         thermostat: if thermostat {
             info.thermostat.clone()
@@ -381,6 +382,7 @@ fn button_config(name: String, endpoint: Endpoint, buttons: Vec<ButtonMember>) -
         switch_kind: None,
         sensors: Vec::new(),
         battery: None,
+        ir_code: None,
         buttons,
         thermostat: None,
         cover: None,
@@ -1082,6 +1084,7 @@ mod tests {
                 switch_kind: None,
                 sensors: Vec::new(),
                 battery: None,
+                ir_code: None,
                 buttons: Vec::new(),
                 thermostat: None,
                 cover: None,
@@ -1096,6 +1099,7 @@ mod tests {
                 switch_kind: None,
                 sensors: Vec::new(),
                 battery: None,
+                ir_code: None,
                 buttons: Vec::new(),
                 thermostat: None,
                 cover: None,

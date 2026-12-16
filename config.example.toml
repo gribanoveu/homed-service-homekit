@@ -61,6 +61,16 @@ kind = "switch"
 # endpoint = "zigbee/c0:9b:9e:ff:fe:7f:1a:e4/1"
 # kind = "button"
 
+# Virtual IR button (HOMEd IR blaster, e.g. Tuya TS1201): a HAP Switch tile.
+# Turning it on in Apple Home publishes td {"irCode": "..."} to the base endpoint
+# and resets the tile to off. Use a unique sub-endpoint per virtual button; in
+# discovery mode explicit ir_button entries are added after discovered devices.
+# [[device]]
+# name = "ТВ включить"
+# endpoint = "zigbee/b0:e8:e8:ff:fe:44:7c:06/ir-tv-on"
+# kind = "ir_button"
+# ir_code = "BASE64_IR_CODE_FROM_HOMED"
+
 # Read-only sensor (fd -> HAP; no td commands are sent for it).
 # sensors accepts one or more of: temperature, humidity, illuminance, motion,
 # occupancy, contact, leak, smoke, carbon_monoxide, carbon_dioxide, air_quality.
